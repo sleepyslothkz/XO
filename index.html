@@ -437,4 +437,121 @@ main { max-width:440px; margin:0 auto; padding:16px; }
     var had = opp;
     opp = o.some(function (p) { return p.role !== myRole; });
     if (opp) { everConn = true; clearTimeout(nfTimer); }
-    if (had && !opp) vib(60)    
+    if (had && !opp) vib(60)  
+    drawAll(over ? $('status').textContent : null, over && $('status').className === 'win');
+  }
+  function onJoin(e) {
+    if (e && e.key !== myId) send(snap());
+  }
+  function leaveChannel() {
+    clearTimeout(nfTimer);
+    if (ch) {
+      try { ch.untrack(); } catch (e) {}
+      try { sb.removeChannel(ch); } catch (e) {}
+      ch = null;
+    }
+  }
+  function leaveRoom() {
+    leaveChannel();
+    room = null; myRole = null; opp = false; everConn = false; seq = 0;
+    S.first = 'X';
+    resetBoard();
+  }
+  function fail(text) {
+    leaveRoom();
+    $('lobbyMsg').textContent = text;
+  }
+  function joinRoom(code, role) {
+    if (!window.supabase || !window.supabase.createClient) { $('lobbyMsg').textContent = 'Нет связи с сервером. Проверь интернет и обнови страницу.'; return; }
+    leaveChannel();
+    $('lobbyMsg').textContent = '';
+    room = code; myRole = role; opp = false; everConn = false; seq = 0;
+    S.first = 'X'; S.scores.online = { X:0, O:0, D:0 };
+    myT = Date.now();
+    try {
+      sb = sb || window.supabase.createClient(SB_URL, SB_KEY);
+      ch = sb.channel('xo-' + code, { config: { broadcast: { self: false }, presence: { key: myId } } });
+      ch.on('presence', { event: 'sync' }, onSync)
+        .on('presence', { event: 'join' }, onJoin)
+        .on('broadcast', { event: 'g' }, function (e) { onMsg(e && e.payload); })
+        .subscribe(function (status) {
+          if (status === 'SUBSCRIBED') { ch.track({ role: myRole, t: myT }); }
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') { if (!everConn) fail('Не удалось подключиться. Проверь интернет.'); }
+        });
+    } catch (e) { return fail('Не удалось подключиться. Проверь интернет.'); }
+    resetBoard();
+    if (role === 'O') {
+      nfTimer = setTimeout(function () { if (room && !everConn) fail('Комната не найдена. Проверь код.'); }, 4000);
+    }
+  }
+  function newCode() { return String(1000 + Math.floor(Math.random() * 9000)); }
+  function createRoom() { hostTries = 0; joinRoom(newCode(), 'X'); }
+  function retryHost() {
+    hostTries++;
+    if (hostTries > 5) return fail('Не получилось создать комнату, попробуй ещё раз.');
+    var tries = hostTries;
+    joinRoom(newCode(), 'X');
+    hostTries = tries;
+  }
+  function shareRoom(btn) {
+    if (!room) return;
+    var url = location.origin + location.pathname + '?room=' + room;
+    var text = 'Сыграем в крестики-нолики! Код комнаты: ' + room;
+    if (navigator.share) { navigator.share({ title: 'Крестики-нолики', text: text, url: url }).catch(function () {}); return; }
+    try {
+      navigator.clipboard.writeText(text + ' ' + url);
+      var old = btn.textContent; btn.textContent = 'Скопировано ✓';
+      setTimeout(function () { btn.textContent = old; }, 1500);
+    } catch (e) {}
+  }
+
+  /* ---------- Кнопки ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('#modeSeg button'), function (b) {
+    b.onclick = function () {
+      var m = b.getAttribute('data-mode');
+      if (m === S.mode) return;
+      if (S.mode === 'online') leaveChannel();
+      room = null; myRole = null; opp = false; everConn = false; seq = 0;
+      S.mode = m; S.first = 'X'; save('xo_state', S);
+      $('lobbyMsg').textContent = '';
+      resetBoard();
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#levelSeg button'), function (b) {
+    b.onclick = function () { S.level = b.getAttribute('data-level'); save('xo_state', S); newGame(); };
+  });
+  $('newBtn').onclick = function () { newGame(false); };
+  $('resetBtn').onclick = function () {
+    S.scores[S.mode] = { X:0, O:0, D:0 }; save('xo_state', S);
+    if (S.mode === 'online') send({ t: 'reset' });
+    drawAll(over ? $('status').textContent : null, over && $('status').className === 'win');
+  };
+  $('soundBtn').onclick = function () { S.sound = !S.sound; save('xo_state', S); drawAll(over ? $('status').textContent : null, over && $('status').className === 'win'); tone(660, 0.08); };
+  $('themeBtn').onclick = function () { S.light = !S.light; save('xo_state', S); applyTheme(); drawAll(over ? $('status').textContent : null, over && $('status').className === 'win'); };
+  $('createBtn').onclick = createRoom;
+  $('joinBtn').onclick = function () {
+    var c = ($('codeInp').value || '').replace(/\D/g, '');
+    if (c.length !== 4) { $('lobbyMsg').textContent = 'Введи код из 4 цифр'; return; }
+    joinRoom(c, 'O');
+  };
+  $('leaveBtn1').onclick = leaveRoom;
+  $('leaveBtn2').onclick = leaveRoom;
+  $('shareBtn').onclick = function () { shareRoom($('shareBtn')); };
+  $('shareBtn2').onclick = function () { shareRoom($('shareBtn2')); };
+
+  /* ---------- Старт ---------- */
+  applyTheme(); buildBoard(); resetBoard();
+  try {
+    var pr = new URLSearchParams(location.search).get('room');
+    if (pr && /^\d{4}$/.test(pr)) {
+      S.mode = 'online'; save('xo_state', S);
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      resetBoard();
+      joinRoom(pr, 'O');
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
+
