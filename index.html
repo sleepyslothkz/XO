@@ -7,6 +7,18 @@
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0d1117" id="themeColor">
 <script>
+window.addEventListener('error', function (e) {
+  var m = (e && e.message) || 'ошибка', l = e && e.lineno ? ' (строка ' + e.lineno + ')' : '';
+  function show() {
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;background:#b00020;color:#fff;font:13px monospace;padding:10px;word-break:break-word';
+    d.textContent = 'Ошибка: ' + m + l;
+    document.body.appendChild(d);
+  }
+  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+});
+</script>
+<script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.111.0"></script>
@@ -425,26 +437,4 @@ main { max-width:440px; margin:0 auto; padding:16px; }
     var had = opp;
     opp = o.some(function (p) { return p.role !== myRole; });
     if (opp) { everConn = true; clearTimeout(nfTimer); }
-    if (had && !opp) vib(60);
-    drawAll(over ? $('status').textContent : null, over && $('status').className === 'win');
-  }
-  function onJoin(e) {
-    if (e && e.key !== myId) send(snap());
-  }
-  function leaveChannel() {
-    clearTimeout(nfTimer);
-    if (ch) {
-      try { ch.untrack(); } catch (e) {}
-      try { sb.removeChannel(ch); } catch (e) {}
-      ch = null;
-    }
-  }
-  function leaveRoom() {
-    leaveChannel();
-    room = null; myRole = null; opp = false; everConn = false; seq = 0;
-    S.first = 'X';
-    resetBoard();
-  }
-  function fail(text) {
-    leaveRoom();
-    
+    if (had && !opp) vib(60)    
